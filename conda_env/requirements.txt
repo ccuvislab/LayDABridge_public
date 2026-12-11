@@ -1,0 +1,15 @@
+--extra-index-url https://download.pytorch.org/whl/cu121
+
+torch==2.1.0
+torchvision==0.16.0
+diffusers==0.32.1
+imageio==2.35.1
+omegaconf==2.3.0
+opencv-python==4.12.0.88
+h5py==3.11.0
+gradio==3.38.0
+blobfile==3.0.0
+tqdm==4.66.5
+transformers==4.46.3
+lpips
+ultralytics

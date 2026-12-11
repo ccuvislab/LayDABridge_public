@@ -1,0 +1,208 @@
+model:
+  type: layout_diffusion.layout_diffusion_unet.LayoutDiffusionUNetModel
+  parameters:
+    image_size: 256
+    use_fp16: True
+    use_scale_shift_norm: True
+    in_channels: 3
+    out_channels: 6
+    model_channels: 256
+    encoder_channels: 256 # assert same as layout_encoder.hidden_dim
+    num_head_channels: 64
+    num_heads: -1
+    num_heads_upsample: -1
+    num_res_blocks: 2
+    num_attention_blocks: 1
+    resblock_updown: True
+    attention_ds: [ 32, 16, 8 ]
+    channel_mult: [ 1, 1, 2, 2, 4, 4 ]
+    dropout: 0.0
+    use_checkpoint: True # False
+    use_positional_embedding_for_attention: True
+    attention_block_type: 'ObjectAwareCrossAttention'
+
+
+    layout_encoder:
+      type: layout_diffusion.layout_encoder.LayoutTransformerEncoder
+      parameters:
+        used_condition_types: [
+          'obj_class', 'obj_bbox', 'is_valid_obj'
+        ]
+        hidden_dim: 256
+        output_dim: 1024 # model_channels x 4
+        num_layers: 6
+        num_heads: 8
+        use_final_ln: True
+        use_positional_embedding: False
+        resolution_to_attention: [ 32, 16, 8 ]
+        use_key_padding_mask: False
+
+
+
+diffusion:
+  type: layout_diffusion.respace.SpacedDiffusion
+  parameters:
+    model_var_type: "LEARNED_RANGE"
+    model_mean_type: "EPSILON"
+    diffusion_steps: 1000
+    noise_schedule: "linear"
+    learn_sigma: True
+    timestep_respacing: [ 1000 ]
+    loss: [ "RESCALED_MSE" ]
+
+schedule_sampler:
+  type: layout_diffusion.resample.UniformSampler
+
+data:
+  type: 'COCO-stuff'
+  parameters:
+    filter_mode: 'LostGAN'
+    use_deprecated_stuff2017: True
+    image_size: 256
+    layout_length: 10
+    num_classes_for_layout_object: 185
+    mask_size_for_layout_object: 32
+    loader_num_workers: 4
+    include_relationships: False
+    root_dir: 'datasets/coco/' # 訓練資料集的主路徑設置(可參考/bash/download_coco.sh)
+    instance_whitelist: null
+    stuff_whitelist: null
+    include_other: False
+    min_object_size: 0.02
+    min_objects_per_image: 3
+    max_objects_per_image: 8
+    stuff_only: True
+    used_condition_types: [ 'obj_class','obj_bbox' ]
+    return_origin_image: False
+
+    train:
+      image_dir: 'images/train2017'
+      instances_json: 'annotations/instances_train2017.json'
+      stuff_json: 'annotations/stuff_train2017.json'
+      deprecated_stuff_ids_txt: 'annotations/deprecated-challenge2017/train-ids.txt'
+      max_num_samples: null
+      specific_image_ids: [ ]
+      shuffle: True
+      batch_size: 4          # 8 GPUs, total_batch_size=4x8=32
+      left_right_flip: True
+      use_MinIoURandomCrop: True
+    val:
+      image_dir: 'images/val2017'
+      instances_json: 'annotations/instances_val2017.json'
+      stuff_json: 'annotations/stuff_val2017.json'
+      deprecated_stuff_ids_txt: 'annotations/deprecated-challenge2017/val-ids.txt'
+      max_num_samples: 1024
+      specific_image_ids: [ ]
+      shuffle: False
+      batch_size: 8
+      left_right_flip: False
+      use_MinIoURandomCrop: False
+
+    test:
+      image_dir: 'images/val2017'
+      instances_json: 'annotations/instances_val2017.json'
+      stuff_json: 'annotations/stuff_val2017.json'
+      deprecated_stuff_ids_txt: 'annotations/deprecated-challenge2017/val-ids.txt'
+      max_num_samples: null
+      specific_image_ids: [ ]
+      shuffle: False
+      batch_size: 32
+      left_right_flip: False
+      use_MinIoURandomCrop: False
+
+
+train:
+  pretrained_model_path: './Pretrained/LayoutDiffusion/COCO-stuff_256x256_LayoutDiffusion_large_ema_1150000.pt'
+  resume_checkpoint: ''
+  classifier_free: True
+  classifier_free_dropout: 0.2
+  lr: 1e-5
+  ema_rate: "0.9999"
+  micro_batch_size: 1
+  save_interval: 10000 # 多久儲存一次模型
+  log_interval: 1000 # 多久紀錄一次Total Loss
+  log_dir: './LayDABridge_training_model' # 存放訓練過程模型以及log的路徑
+  use_fp16: True
+  fp16_scale_growth: 1e-3
+  weight_decay: 0.0
+  lr_anneal_steps: 20000 # 總共要跑多久的訓練步數 (實測20000步是最好效果)
+  find_unused_parameters: False
+  only_update_parameters_that_require_grad: False
+
+  # LayDABridge專用
+  use_LayDABridge: True # 是否啟用LayDABridge訓練 (AdaSG、Style-Aware loss)
+  vgg_model_path: './Pretrained/VGG/vgg_normalised.pth' # vgg模型路徑 (即使AdaSG沒啟用但Style-Aware loss仍會用到vgg model計算風格損失)
+  style_image_path: './DA_reference_style/Foggy.png' # 訓練風格影像路徑 (即使AdaSG沒啟用但Style-Aware loss仍會用到style image計算風格損失)
+  training_img_folder_path: './LayDABridge_training_model/training_img' # 儲存訓練過程影像觀察 
+
+
+## 請參考以下搭配，決定啟用LayDABridge訓練
+# if train.use_LayDABridge == True:
+#   AdaSG啟用 + Style-Aware loss啟用 (Method2)
+# else:
+#   AdaSG關閉 + Style-Aware loss啟用 (Method1)
+
+
+
+
+sample:
+  fix_seed: True
+  use_fp16: True
+  log_root: ''
+  sample_suffix: 'model1150000'
+  pretrained_model_path: './Pretrained/LayoutDiffusion/COCO-stuff_256x256_LayoutDiffusion_large_ema_1150000.pt'
+  classifier_free: True
+  classifier_free_scale: 1.0
+  sample_times: 1
+  timestep_respacing: [ 200 ]
+  sample_method: 'ddpm'
+  clip_denoised: True
+  save_cropped_images: False
+  save_images_with_bboxs: False
+  save_sequence_of_obj_imgs: False
+  adaptive_step_size: False
+  rtol: 0.05
+  fast_version: True
+  eps: 1e-4
+
+  # LayDABridge專用 (不可和sample.use_two_stage同時為True，只能選擇其中一個啟用)
+  use_LayDABridge: True # 是否啟用LayDABridge推理 (AdaSG、Style-Aware loss、DSA)
+  DSA_beta: [0.8, 0.2, 0.8] # DSA的beta參數 (分別對應於Decoder後半段6th, 7th, 8th block的cross-attention layer, OaCA內部)
+  vgg_model_path: './Pretrained/VGG/vgg_normalised.pth' # 和train部分相同路徑
+  style_image_path: './DA_reference_style/Foggy.png' # 和train部分相同路徑 (不論在使用Method1或Method2的模型進行生成，確保style image和模型的domain一致)
+  clip_encoder_path: './Pretrained/CLIP/image_encoder' # clip encoder模型folder路徑 (和ip_adapter一起使用，用於DSA)
+  ip_adapter_ckpt_path: './Pretrained/IP-Adapter/ip-adapter_sd15.safetensors' # ip_adapter模型路徑 (和clip encoder一起使用，用於DSA)
+
+  # Two_stage專用 (LayoutDiffusion + NST)(不可和sample.use_LayDABridge同時為True，只能選擇其中一個啟用)
+  use_two_stage: False # 是否啟用兩階段生成流程
+  two_stage_model_path: './Two_stage/Foggy/transform_network.pth' # NST style transfer模型路徑
+  ## Two_stage如果use_two_stage == True，pretrained_model_path需使用COCO-stuff_256x256_LayoutDiffusion_large_ema_1150000.pt
+
+
+  # 儲存gradio生成影像和生成xml的路徑 (將用於下游Domain Adaptation實驗)
+  base_img_folder: './Layout_foggy/LayDABridge_generated/Method_3/Images'
+  base_xml_folder: './Layout_foggy/LayDABridge_generated/Method_3/Annotations'
+  save_category: 'truck'  # 可換成其他類別，xml中path會是 base_img_folder + save_category
+
+
+## 請參考以下搭配，決定啟用LayDABridge推理
+# if pretrained_model_path == "COCO-stuff_256x256_LayoutDiffusion_large_ema_1150000.pt":
+#   if sample.use_LayDABridge == False:
+#     標準原生LayoutDiffusion生成流程
+#   else:
+#     生成邏輯有問題不可使用!!!
+
+# if pretrained_model_path == (train.use_LayDABridge == False訓練出來的model):
+#   if sample.use_LayDABridge == False:
+#     Style-Aware loss生成流程
+#   else:
+#     生成邏輯有問題不可使用!!!
+
+# if pretrained_model_path == (train.use_LayDABridge == True訓練出來的model):
+#   if sample.use_LayDABridge == False:
+#     生成邏輯有問題不可使用!!!
+#   if sample.use_LayDABridge == True:
+#     if DSA_beta == [0.0, 0.0, 0.0]:
+#       AdaSG + Style-Aware loss生成流程
+#     else:
+#       AdaSG + Style-Aware loss + DSA生成流程
